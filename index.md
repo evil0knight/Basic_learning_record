@@ -104,11 +104,11 @@ rss: https://evil0knight.github.io/quartz/index.xml
       <div class="friend-desc">友链接力，随机开往成员博客</div>
     </div>
   </a>
-  <a class="friend-card" href="https://neomelt.cloud" target="_blank">
-    <img class="friend-avatar" src="https://www.neomelt.cloud/head.jpg" alt="Neomelt" />
+  <a class="friend-card" href="https://neomelt.net" target="_blank">
+    <img class="friend-avatar" src="https://www.neomelt.net/head.jpg" alt="Neomelt’s Blog" />
     <div class="friend-info">
-      <div class="friend-name">Neomelt's Blog</div>
-      <div class="friend-desc">Keep looking, don't settle</div>
+      <div class="friend-name">Neomelt’s Blog</div>
+      <div class="friend-desc">Keep looking, don't settle </div>
     </div>
   </a>
   <a class="friend-card" href="https://hongliu.icu" target="_blank">
