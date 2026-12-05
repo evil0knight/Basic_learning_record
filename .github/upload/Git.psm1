@@ -83,8 +83,23 @@ function Prepare-UploadRepository {
     $root = $State.Root
     # fetch 同时完成 SSH 认证/连通性检查；失败时尚未暂存或提交笔记。
     $null = Invoke-UploadGitChecked $root @('fetch', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main') $SshCommand
+    # 私有库保留原有同步规则，此次策略只用于公开库的微信读书页面。
     $behind = [int](Invoke-UploadGitChecked $root @('rev-list', '--count', 'HEAD..refs/remotes/origin/main'))
-    if ($behind -gt 0) { throw '远程 main 领先或已分叉，请手动同步并处理后重试；脚本不会自动合并或强推。' }
+    if (-not $State.Public -and $behind -gt 0) { throw '私有库远程 main 领先或已分叉，请手动同步后重试。' }
+    # 仅公开库的微信读书页面采用远端版本；其他文件仍按普通 Git 合并。
+    # 先检查仓库和隐私隔离，再处理工作区，避免在异常仓库中改文件。
+    $null = Get-UploadRepositoryState $root $State.Url $State.Public
+    if ($State.Public) {
+        $remotePage = Invoke-UploadGitChecked $root @('ls-tree', '--name-only', 'refs/remotes/origin/main', '--', '微信读书.md')
+        if ($remotePage) {
+            $pageDiff = Invoke-UploadGit $root @('diff', '--quiet', 'refs/remotes/origin/main', '--', '微信读书.md')
+            if ($pageDiff.Code -eq 1) {
+                $null = Invoke-UploadGitChecked $root @('restore', '--source=refs/remotes/origin/main', '--staged', '--worktree', '--', '微信读书.md')
+                Write-Host '[微信读书.md] 已采用远程 main 版本。'
+            }
+            elseif ($pageDiff.Code -ne 0) { throw "检查微信读书页面差异失败：$($pageDiff.Text)" }
+        }
+    }
     # 联网期间用户可能又编辑文件，因此暂存前重新检查仓库状态和隐私隔离。
     $current = Get-UploadRepositoryState $root $State.Url $State.Public
     if ($current.Status) {
@@ -96,6 +111,21 @@ function Prepare-UploadRepository {
             $null = Invoke-UploadGitChecked $root @('commit', '-m', $CommitMessage)
         }
         elseif ($diff.Code -ne 0) { throw "检查暂存区失败：$($diff.Text)" }
+    }
+    # 本地修改已保存为提交，再合并远端提交；不使用全仓库的 ours/theirs 策略。
+    $behind = [int](Invoke-UploadGitChecked $root @('rev-list', '--count', 'HEAD..refs/remotes/origin/main'))
+    if ($behind -gt 0) {
+        $merged = Invoke-UploadGit $root @('merge', '--no-edit', '--no-stat', 'refs/remotes/origin/main')
+        if ($merged.Code -ne 0) {
+            $merging = Invoke-UploadGit $root @('rev-parse', '--verify', 'MERGE_HEAD')
+            if ($merging.Code -eq 0) {
+                $aborted = Invoke-UploadGit $root @('merge', '--abort')
+                if ($aborted.Code -ne 0) { throw '自动同步未完成且无法退出合并；本地提交已保留，请手动处理仓库状态。' }
+            }
+            throw "自动同步失败，本地提交已保留；其他笔记的冲突不会自动覆盖。$($merged.Text)"
+        }
+        $null = Get-UploadRepositoryState $root $State.Url $State.Public
+        Write-Host '[Git] 已自动合并远程 main 更新。'
     }
     $ahead = [int](Invoke-UploadGitChecked $root @('rev-list', '--count', 'refs/remotes/origin/main..HEAD'))
     # 返回结构化结果，由编排层决定后续动作；Git 模块不关心博客是否需要更新。
