@@ -57,6 +57,8 @@ class FakeClient:
             return {'book': copy.deepcopy(self.progress[params['bookId']])}
         if api == '/book/info':
             return {'wordCount': 123456, 'newRating': 86.2, 'cover': 'javascript:alert(1)', 'readerLink': 'https://weread.qq.com/test?a=1&b=2'}
+        if api == '/review/list/mine':
+            return {'reviews': [], 'hasMore': 0}
         if api == '/book/bookmarklist':
             return {'updated': [{'markText': '<img src=x onerror=alert(1)>', 'createTime': ts('2027-01-04'), 'chapterUid': 1}],
                     'chapters': [{'chapterUid': 1, 'title': '<Chapter>'}]}
@@ -227,6 +229,133 @@ class DashboardTests(unittest.TestCase):
             self.assertIn('已同步', page.read_text(encoding='utf-8'))
             self.assertNotIn('offline-test-key', page.read_text(encoding='utf-8'))
         self.assertEqual(wr.PAGE.read_bytes(), before)
+
+
+class ReviewAndTimeTests(unittest.TestCase):
+    def test_overall_rank_overrides_misleading_progress_zero(self):
+        c = FakeClient()
+        c.progress['a']['recordReadingTime'] = 0
+        c.overall['readLongest'] = [{'book': {'bookId': 'a'}, 'readTime': 36000}]
+        model = wr.collect(c, NOW, 24)
+        a = next(b for b in model['books'] if b['bookId'] == 'a')
+        self.assertEqual(a['readingSeconds'], 36000)
+        self.assertEqual(a['readingTimeLabel'], '累计阅读')
+        self.assertIn('10 小时 0 分', wr.book_card(a))
+        self.assertNotIn('<dt>阅读时长</dt><dd>0 分钟', wr.book_card(a))
+
+    def test_time_scope_is_preserved_not_added_or_renamed_as_total(self):
+        rank = {'readLongest': [{'book': {'bookId': 'a'}, 'readTime': 1800}]}
+        self.assertEqual(wr.book_reading_time('a', {}, rank, rank, {'recordReadingTime': 0}), (1800, '本年阅读'))
+        self.assertEqual(wr.book_reading_time('a', {}, {}, rank, {}), (1800, '本月阅读'))
+        self.assertEqual(wr.book_reading_time('a', {}, {}, {}, {'recordReadingTime': 60}), (60, '进度记录时长'))
+        self.assertEqual(wr.book_reading_time('a', {}, {}, {}, {'recordReadingTime': 0}), (None, '阅读时长'))
+        # An album with the same numeric identifier is a different entity.
+        self.assertEqual(wr.book_reading_time('a', {'readLongest': [{'albumInfo': {'albumId': 'a'}, 'readTime': 100}]}, {}, {}, {}), (None, '阅读时长'))
+
+    def test_missing_time_does_not_show_false_zero(self):
+        c = FakeClient()
+        c.progress['a']['recordReadingTime'] = 0
+        book = next(b for b in wr.collect(c, NOW, 24)['books'] if b['bookId'] == 'a')
+        self.assertIn('<dt>阅读时长</dt><dd>暂无数据', wr.book_card(book))
+
+    def test_nested_book_metadata(self):
+        for field in ['bookInfo', 'book']:
+            self.assertEqual(wr.book_info({field: {'wordCount': 123, 'newRating': 80}})['wordCount'], 123)
+        self.assertEqual(wr.book_info({'wordCount': 123})['wordCount'], 123)
+
+    def test_metadata_uses_real_fields_and_does_not_erase_valid_values(self):
+        base = {'bookId': 'a', 'wordCount': 500, 'newRating': 75}
+        overall = {'readLongest': [{'book': {'bookId': 'a', 'wordCount': 123456, 'newRating': 86.2}}]}
+        merged = wr.book_metadata(base, {'wordCount': None, 'newRating': 0}, overall)
+        self.assertEqual(merged['wordCount'], 123456)
+        self.assertEqual(merged['newRating'], 86.2)
+        merged = wr.book_metadata(base, {'wordCount': 200000, 'newRating': 90}, overall)
+        self.assertEqual(merged['wordCount'], 200000)
+        self.assertEqual(merged['newRating'], 90)
+        nested = wr.book_info({'wordCount': 123, 'bookInfo': {}, 'book': {'newRating': 80}})
+        self.assertEqual(nested['wordCount'], 123)
+        self.assertEqual(nested['newRating'], 80)
+
+    def test_notebook_pagination_and_cursor_contract(self):
+        class Pages(FakeClient):
+            def call(self, api, **params):
+                if api == '/user/notebooks':
+                    self.calls.append((api, params))
+                    return {'books': [{'bookId': 'b', 'reviewCount': 1, 'sort': 90}], 'hasMore': 0}
+                return super().call(api, **params)
+        c = Pages()
+        first = {'books': [{'bookId': 'a', 'sort': 100}], 'hasMore': 1}
+        result = wr.all_notebooks(c, first)
+        self.assertEqual([n['bookId'] for n in result], ['a', 'b'])
+        self.assertEqual(c.calls, [('/user/notebooks', {'count': 100, 'lastSort': 100})])
+
+    def test_review_pagination_dedup_full_text_privacy_and_book_limit_independence(self):
+        long_text = '全文第一行\n第二行 <script> & 尾部' + '很长的评论' * 100
+        class Pages(FakeClient):
+            def call(self, api, **params):
+                if api == '/review/list/mine':
+                    self.calls.append((api, params))
+                    if params['bookid'] == 'b':
+                        return {'reviews': [{'review': {'reviewId': 'r3', 'content': '不在首页候选中的书评', 'createTime': ts('2027-01-03')}}], 'hasMore': 0}
+                    r1 = {'review': {'reviewId': 'r1', 'content': long_text, 'abstract': '<原文>', 'createTime': ts('2027-01-01')}}
+                    if params['synckey'] == 0:
+                        return {'reviews': [r1], 'hasMore': 1, 'synckey': 99}
+                    return {'reviews': [r1, {'review': {'review': {'reviewId': 'r2', 'content': '第二页个人想法', 'createTime': ts('2027-01-02')}}}], 'hasMore': 0}
+                if api == '/user/notebooks':
+                    self.calls.append((api, params))
+                    return {'books': [{'bookId': 'a', 'reviewCount': 2}, {'bookId': 'b', 'reviewCount': 1}, {'bookId': 'private', 'reviewCount': 5}], 'hasMore': 0}
+                return super().call(api, **params)
+        c = Pages()
+        model = wr.collect(c, NOW, 1)
+        self.assertEqual(len(model['books']), 1)
+        self.assertEqual(len(model['reviews']), 3)
+        self.assertEqual({r['bookId'] for r in model['reviews']}, {'a', 'b'})
+        calls = [p for api, p in c.calls if api == '/review/list/mine']
+        self.assertEqual(calls[1], {'bookid': 'a', 'count': 100, 'synckey': 99})
+        self.assertNotIn('private', [p['bookid'] for p in calls])
+        panel = wr.reviews_panel(model)
+        self.assertIn('3 条', panel)
+        self.assertIn(wr.esc(long_text), panel)
+        self.assertNotIn('<script>', panel)
+        self.assertIn('&lt;原文&gt;', panel)
+        self.assertIn('第二页个人想法', panel)
+        self.assertIn('不在首页候选中的书评', panel)
+
+    def test_pagination_repetition_or_malformed_payload_fails_not_truncates(self):
+        class Broken(FakeClient):
+            def call(self, api, **params):
+                return {'reviews': [{'review': {'reviewId': 'x', 'content': 'test'}}], 'hasMore': 1, 'synckey': 0}
+        public = [{'bookId': 'a', 'title': 'A'}]
+        with self.assertRaises(wr.SyncError):
+            wr.all_reviews(Broken(), public, [{'bookId': 'a'}])
+        with self.assertRaises(wr.SyncError):
+            wr.all_notebooks(Broken(), {'books': [{'bookId': 'a'}], 'hasMore': 1})
+        with self.assertRaises(wr.SyncError):
+            wr.all_notebooks(Broken(), {})
+
+    def test_review_failure_does_not_publish_partial_new_page(self):
+        class Broken(FakeClient):
+            def call(self, api, **params):
+                if api == '/review/list/mine':
+                    raise wr.SyncError('offline error')
+                return super().call(api, **params)
+        before = wr.PAGE.read_bytes()
+        with patch.dict(os.environ, {'WXREAD_API_KEY': 'offline-test-key'}, clear=True), patch.object(wr, 'Client', return_value=Broken()), patch.object(wr.sys, 'argv', ['fetch_wxread.py']):
+            with self.assertRaises(wr.SyncError):
+                wr.main()
+        self.assertEqual(wr.PAGE.read_bytes(), before)
+
+    def test_explicitly_disabled_reviews_make_no_review_calls(self):
+        c = FakeClient()
+        model = wr.collect(c, NOW, 24, publish_reviews=False)
+        self.assertFalse(any(api == '/review/list/mine' for api, _ in c.calls))
+        self.assertIn('评论展示已关闭', wr.reviews_panel(model))
+
+    def test_promotional_header_is_removed(self):
+        page = wr.PAGE.read_text(encoding='utf-8')
+        self.assertNotIn('<div class="wr-hero">', page)
+        self.assertNotIn('在字里行间，慢慢走。', page)
+        self.assertIn('<!-- WXREAD_START -->', page)
 
 
 class TransportTests(unittest.TestCase):

@@ -51,6 +51,7 @@ jobs:
         env:
           WXREAD_API_KEY: ${{ secrets.WXREAD_API_KEY }}
           WXREAD_PUBLISH_NOTES: ${{ vars.WXREAD_PUBLISH_NOTES }}
+          WXREAD_PUBLISH_REVIEWS: ${{ vars.WXREAD_PUBLISH_REVIEWS || 'true' }}
         run: python .github/scripts/fetch_wxread.py
 
       - name: Commit and push updated page

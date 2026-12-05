@@ -4,14 +4,12 @@ from __future__ import annotations
 
 import argparse
 import calendar
-from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 import html
 import json
 import math
 import os
 from pathlib import Path
-import re
 import sys
 import tempfile
 import time
@@ -161,7 +159,121 @@ def daily_buckets(data, field, begin, end):
     return values, covered
 
 
-def collect(client, now, limit, publish_notes=False):
+def book_info(data):
+    """Accept gateway metadata envelopes without losing book fields."""
+    result = dict(data)
+    for field in ('bookInfo', 'book'):
+        if isinstance(data.get(field), dict):
+            result.update({k: v for k, v in data[field].items() if v is not None and v != ''})
+    return result
+
+
+def book_metadata(base, info, *statistics):
+    """Use actual book fields, not chapter sums or progress-based word estimates."""
+    bid = str(base['bookId'])
+    sources = [base]
+    for stats in reversed(statistics):
+        for entry in valid_list(stats, 'readLongest'):
+            candidate = entry.get('book')
+            if isinstance(candidate, dict) and str(candidate.get('bookId')) == bid:
+                sources.append(book_info(candidate))
+    sources.append(info)
+    merged = dict(base)
+    for source in sources:
+        for key, value in source.items():
+            if value is None or value == '':
+                continue
+            if key == 'wordCount' and not num(value):
+                continue
+            if key == 'newRating' and not (0 < num(value) <= 100):
+                continue
+            merged[key] = value
+    return merged
+
+
+def book_reading_time(bid, overall, annually, monthly, progress):
+    """Keep overall/year/month scopes distinct; a progress zero is inconclusive."""
+    for label, data in [('累计阅读', overall), ('本年阅读', annually), ('本月阅读', monthly)]:
+        for entry in valid_list(data, 'readLongest'):
+            book = entry.get('book')
+            if isinstance(book, dict) and str(book.get('bookId')) == bid:
+                seconds = number(entry.get('readTime'))
+                if seconds is not None and seconds > 0:
+                    return seconds, label
+    recorded = number(progress.get('recordReadingTime'))
+    if recorded is not None and recorded > 0:
+        return recorded, '进度记录时长'
+    # Zero in this field does not prove the book has never been read.
+    return None, '阅读时长'
+
+
+def all_notebooks(client, first):
+    """Traverse every lastSort page; fail on bad cursors rather than truncate."""
+    page, books, seen = first, {}, set()
+    for _ in range(1000):
+        if not isinstance(page.get('books'), list):
+            raise SyncError('笔记本响应缺少 books 数组，保留旧页面')
+        rows = valid_list(page, 'books')
+        for row in rows:
+            if row.get('bookId'):
+                books[str(row['bookId'])] = row
+        if page.get('hasMore', 0) in (0, '0', False, None):
+            return list(books.values())
+        cursor = rows[-1].get('sort') if rows else None
+        if number(cursor) is None or str(cursor) in seen:
+            raise SyncError('笔记本分页游标无效或重复，保留旧页面')
+        seen.add(str(cursor))
+        page = client.call('/user/notebooks', count=100, lastSort=cursor)
+    raise SyncError('笔记本分页超过安全上限，未发布不完整评论')
+
+
+def all_reviews(client, public, notebooks):
+    """Own comments only, for shelf entries explicitly marked public."""
+    public_by_id = {str(b['bookId']): b for b in public}
+    result, identities = [], set()
+    for nb in notebooks:
+        bid = str(nb.get('bookId'))
+        if bid not in public_by_id or number(nb.get('reviewCount')) == 0:
+            continue
+        cursor, seen = 0, {'0'}
+        for _ in range(1000):
+            page = client.call('/review/list/mine', bookid=bid, count=100, synckey=cursor)
+            if not isinstance(page.get('reviews'), list):
+                raise SyncError('个人评论响应缺少 reviews 数组，保留旧页面')
+            for row in valid_list(page, 'reviews'):
+                review = row.get('review', row)
+                # Some gateway wrappers add one more review envelope.
+                if isinstance(review, dict) and isinstance(review.get('review'), dict):
+                    review = review['review']
+                if not isinstance(review, dict):
+                    continue
+                text, abstract = review.get('content'), review.get('abstract')
+                if not text and not abstract:
+                    continue
+                identity = (bid, str(review.get('reviewId'))) if review.get('reviewId') else (
+                    bid, str(review.get('createTime')), str(text), str(abstract), str(review.get('chapterUid')))
+                if identity in identities:
+                    continue
+                identities.add(identity)
+                result.append({'bookId': bid, 'title': public_by_id[bid].get('title') or '未命名书籍',
+                               'text': str(text or ''), 'abstract': str(abstract or ''),
+                               'chapter': str(review.get('chapterName') or ''),
+                               'date': review.get('createTime'), 'star': review.get('star'),
+                               'readerLink': public_by_id[bid].get('readerLink') or public_by_id[bid].get('deepLink')})
+            if page.get('hasMore', 0) in (0, '0', False, None):
+                break
+            next_cursor = page.get('synckey')
+            if number(next_cursor) is None or str(next_cursor) in seen:
+                raise SyncError('个人评论分页游标无效或重复，保留旧页面')
+            seen.add(str(next_cursor))
+            cursor = next_cursor
+        else:
+            raise SyncError('个人评论分页超过安全上限，未发布不完整评论')
+    result.sort(key=lambda r: num(r.get('date')), reverse=True)
+    return result
+
+
+def collect(client, now, limit, publish_notes=False, publish_reviews=True):
     today = now.date()
     shelf = client.call('/shelf/sync')
     if not isinstance(shelf.get('books'), list):
@@ -171,7 +283,8 @@ def collect(client, now, limit, publish_notes=False):
     if number(monthly.get('totalReadTime')) is None or number(overall.get('totalReadTime')) is None:
         raise SyncError('阅读统计缺少 totalReadTime，保留旧页面')
     annually = client.optional('/readdata/detail', mode='annually')
-    notebooks = client.optional('/user/notebooks', count=20)
+    notebooks = (client.call('/user/notebooks', count=100) if publish_reviews
+                 else client.optional('/user/notebooks', count=20))
     daily, covered = daily_buckets(annually, 'dailyReadTimes', date(today.year, 1, 1), today)
     current, current_covered = daily_buckets(monthly, 'readTimes', today.replace(day=1), today)
     daily.update(current)
@@ -194,17 +307,21 @@ def collect(client, now, limit, publish_notes=False):
         if not isinstance(progress, dict) or number(progress.get('progress')) is None:
             client.warnings.add('/book/getprogress')
             continue
-        info = client.optional('/book/info', bookId=bid)
-        item = {**base, **info, **progress, 'bookId': bid}
+        info = book_info(client.optional('/book/info', bookId=bid))
+        item = {**book_metadata(base, info, overall, annually, monthly), **progress, 'bookId': bid}
         item['finished'] = num(progress.get('progress')) == 100 and day(progress.get('finishTime')) is not None
         item['lastRead'] = progress.get('updateTime') or base.get('readUpdateTime')
+        item['readingSeconds'], item['readingTimeLabel'] = book_reading_time(
+            bid, overall, annually, monthly, progress)
         # The API has no documented first-read field; do not invent a start date.
         if num(progress.get('isStartReading')) or num(progress.get('progress')) or num(base.get('readUpdateTime')):
             books.append(item)
+    notebook_rows = all_notebooks(client, notebooks) if publish_reviews else valid_list(notebooks, 'books')
+    reviews = all_reviews(client, public, notebook_rows) if publish_reviews else []
     notes = []
     if publish_notes:
         public_by_id = {str(b['bookId']): b for b in public}
-        recent = sorted(valid_list(notebooks, 'books'), key=lambda b: num(b.get('sort')), reverse=True)
+        recent = sorted(notebook_rows, key=lambda b: num(b.get('sort')), reverse=True)
         for nb in [b for b in recent if str(b.get('bookId')) in public_by_id][:3]:
             bid = str(nb['bookId'])
             result = client.optional('/book/bookmarklist', bookId=bid)
@@ -218,7 +335,8 @@ def collect(client, now, limit, publish_notes=False):
     return {'now': now.isoformat(), 'monthly': monthly, 'overall': overall,
             'books': books, 'daily': daily, 'covered': sorted(covered),
             'noteCount': notebooks.get('totalNoteCount'), 'notes': notes[:1],
-            'publishNotes': publish_notes, 'warnings': sorted(client.warnings), 'limit': limit}
+            'publishNotes': publish_notes, 'reviews': reviews, 'publishReviews': publish_reviews,
+            'warnings': sorted(client.warnings), 'limit': limit}
 
 
 def section(title, caption, content):
@@ -293,7 +411,7 @@ def book_card(book):
     rating = number(book.get('newRating'))
     score = f'{rating/10:.1f} / 10' if rating is not None and 0 < rating <= 100 else '暂无评分'
     last = book.get('finishTime') if book['finished'] else book.get('lastRead')
-    card = f'''<details class="wr-book"><summary aria-label="{title}，点击切换阅读详情"><div class="wr-inner"><div class="wr-face">{cover_html}<div class="wr-book-name" title="{title}">{title}</div><div class="wr-author" title="{author}">{author}</div><div class="wr-book-bottom">{progress}<span>{words}</span></div></div><div class="wr-face wr-back"><span class="wr-eyebrow">READING NOTES</span><div class="wr-book-name" title="{title}">{title}</div><dl><dt>阅读时长</dt><dd>{duration(book.get('recordReadingTime'))}</dd><dt>全书字数</dt><dd>{words}</dd><dt>读者评分</dt><dd>{score}</dd><dt>{'读完时间' if book['finished'] else '最近阅读'}</dt><dd>{date_text(last)}</dd></dl><div class="wr-back-hint">悬停查看 · 点击固定 / 收起</div></div></div></summary></details>'''
+    card = f'''<details class="wr-book"><summary aria-label="{title}，点击切换阅读详情"><div class="wr-inner"><div class="wr-face">{cover_html}<div class="wr-book-name" title="{title}">{title}</div><div class="wr-author" title="{author}">{author}</div><div class="wr-book-bottom">{progress}<span>{words}</span></div></div><div class="wr-face wr-back"><span class="wr-eyebrow">READING NOTES</span><div class="wr-book-name" title="{title}">{title}</div><dl><dt>{esc(book.get('readingTimeLabel', '阅读时长'))}</dt><dd>{duration(book.get('readingSeconds'))}</dd><dt>全书字数</dt><dd>{words}</dd><dt>读者评分</dt><dd>{score}</dd><dt>{'读完时间' if book['finished'] else '最近阅读'}</dt><dd>{date_text(last)}</dd></dl><div class="wr-back-hint">悬停查看 · 点击固定 / 收起</div></div></div></summary></details>'''
     link = safe_url(book.get('readerLink')) or safe_url(book.get('deepLink'))
     # Link lives outside summary so tapping it never toggles the card.
     if link:
@@ -314,6 +432,33 @@ def category_panel(overall):
         suffix = f'{int(count)} 本 · ' if count is not None else ''
         out.append(f'<div class="wr-category"><div class="wr-category-label"><span>{esc(name)}</span><span class="wr-small">{suffix}{pct:.0f}%</span></div><div class="wr-track"><span style="--amount:{pct:.2f}%;--opacity:1"></span></div></div>')
     return '<div class="wr-panel">'+''.join(out)+'<p class="wr-small wr-chart-note">占比按已返回分类的阅读时长计算。</p></div>'
+
+
+def reviews_panel(model):
+    if not model.get('publishReviews', False):
+        return section('我的评论', '公开阅读书籍中的个人想法与书评', empty('评论展示已关闭。'))
+    reviews = model.get('reviews', [])
+    if not reviews:
+        return section('我的评论', '公开阅读书籍中的个人想法与书评', empty('当前书架的公开阅读书籍中暂无可获取的个人评论。'))
+    # Group by book to keep the page manageable while retaining every full text.
+    groups = {}
+    for review in reviews:
+        groups.setdefault(review['bookId'], []).append(review)
+    out = ['<div class="wr-reviews">']
+    for rows in groups.values():
+        out.append(f'<details class="wr-review-book"><summary><span>{esc(rows[0]["title"])}</span><span class="wr-small">{len(rows)} 条评论 · 展开查看</span></summary><div class="wr-review-list">')
+        for review in rows:
+            abstract = f'<blockquote class="wr-review-abstract">{esc(review["abstract"])}</blockquote>' if review.get('abstract') else ''
+            text = f'<p class="wr-review-text">{esc(review["text"])}</p>' if review.get('text') else ''
+            star = number(review.get('star'))
+            score = f' · {star:g} / 5 星' if star is not None and star <= 5 else ''
+            chapter = f' · {esc(review["chapter"])}' if review.get('chapter') else ''
+            link = safe_url(review.get('readerLink'))
+            anchor = f'<a class="wr-reader-link" href="{esc(link)}" target="_blank" rel="noopener noreferrer">打开阅读 ↗</a>' if link else ''
+            out.append(f'<article class="wr-review-item"><div class="wr-small">{date_text(review.get("date"))}{chapter}{score}</div>{abstract}{text}{anchor}</article>')
+        out.append('</div></details>')
+    out.append('</div>')
+    return section('我的评论', f'公开阅读书籍 · {len(groups)} 本书 / {len(reviews)} 条 · 全文展示', ''.join(out))
 
 
 def render(model):
@@ -346,6 +491,7 @@ def render(model):
     else:
         note_html = empty('最近笔记书籍中暂无可展示的划线。' if model.get('publishNotes') else '划线正文暂未开启公开展示。')
     out.append('<div class="wr-bottom">'+section('阅读的方向', '已返回分类的时长占比', category_panel(overall))+section('留下的句子', '近期公开书籍中的最新划线', note_html)+'</div>')
+    out.append(reviews_panel(model))
     out.append(f'<div class="wr-end"><span>微信读书 · 每日同步</span><span>最近 {model["limit"]} 本公开候选书籍 · 统计值为全账户口径</span></div>')
     return '\n'.join(out)
 
@@ -390,10 +536,17 @@ def main():
     # Validate template before making any authenticated requests.
     replace_region(args.output.read_text(encoding='utf-8'), '')
     client = Client(key)
-    model = collect(client, datetime.now(TZ), args.book_limit, os.environ.get('WXREAD_PUBLISH_NOTES', '').lower() == 'true')
+    model = collect(client, datetime.now(TZ), args.book_limit,
+                    os.environ.get('WXREAD_PUBLISH_NOTES', '').lower() == 'true',
+                    os.environ.get('WXREAD_PUBLISH_REVIEWS', 'true').lower() != 'false')
     content = render(model)
     if key in content:
         raise SyncError('生成内容意外包含 API Key，已拒绝写入')
+    books = model['books']
+    valid_times = sum(number(b.get('readingSeconds')) is not None for b in books)
+    valid_words = sum(num(b.get('wordCount')) > 0 for b in books)
+    valid_ratings = sum(0 < num(b.get('newRating')) <= 100 for b in books)
+    print(f'单本数据覆盖：时长 {valid_times}/{len(books)}，字数 {valid_words}/{len(books)}，评分 {valid_ratings}/{len(books)}；公开书籍评论 {len(model.get("reviews", []))} 条。')
     changed = write_page(args.output, content)
     print('微信读书页面已更新。' if changed else 'no change')
     if client.warnings:
