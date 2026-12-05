@@ -38,7 +38,7 @@ title: 首页
 
 ---
 
-## GitHub 项目
+## 生活卡片
 
 <div class="card-grid">
   <a class="card" href="https://github.com/evil0knight" target="_blank">
@@ -46,6 +46,13 @@ title: 首页
     <div class="card-body">
       <div class="card-title">evil0knight</div>
       <div class="card-desc">查看我的所有开源项目 →</div>
+    </div>
+  </a>
+  <a class="card" href="读书数据.md">
+    <div class="card-icon">📖</div>
+    <div class="card-body">
+      <div class="card-title">读书数据</div>
+      <div class="card-desc">微信读书 · 每日同步</div>
     </div>
   </a>
 </div>
