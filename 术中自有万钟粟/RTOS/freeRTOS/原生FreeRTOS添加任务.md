@@ -1,6 +1,6 @@
 # 原生 FreeRTOS 添加任务
 
-[← 返回 添加任务](./添加任务.md) | [← FreeRTOS](./MOC.md) | [← 主页](../../../index.md)
+[← 返回 添加任务](添加任务.md) | [← FreeRTOS](MOC.md) | [← 主页](../../../index.md)
 
 ---
 

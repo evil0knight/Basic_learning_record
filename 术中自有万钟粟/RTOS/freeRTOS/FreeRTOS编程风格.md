@@ -1,6 +1,6 @@
 # FreeRTOS 编程风格
 
-[←主页](../../index.md)|[← FreeRTOS内核实现与应用开发实战指南知识地图](./MOC.md)
+[←主页](../../../index.md)|[← FreeRTOS内核实现与应用开发实战指南知识地图](MOC.md)
 
 ---
 

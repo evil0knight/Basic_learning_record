@@ -1,6 +1,6 @@
 # FreeRTOSConfig.h
 
-[← 返回 FreeRTOS](./MOC.md) | [← 主页](../../../index.md)
+[← 返回 FreeRTOS](MOC.md) | [← 主页](../../../index.md)
 
 > 官方配置文档（每个 config 参数的含义）：[Customization — FreeRTOS 文档](https://www.freertos.org/Documentation/02-Kernel/03-Supported-devices/02-Customization)
 >

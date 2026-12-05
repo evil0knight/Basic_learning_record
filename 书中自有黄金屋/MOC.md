@@ -16,7 +16,6 @@
 - [C++ Primer Plus](./C++PrimerPlus/MOC.md)
 - [操作系统](./操作系统/MOC.md)
 - [嵌入式八股资料收集](./嵌入式八股资料收集/MOC.md)
-- [FreeRTOS内核实现与应用开发实战指南](./FreeRTOS内核实现与应用开发实战指南/MOC.md)
 
 ### 英语
 
