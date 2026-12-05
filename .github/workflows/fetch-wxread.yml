@@ -1,0 +1,76 @@
+name: Fetch WxRead Data
+
+on:
+  schedule:
+    - cron: '17 20 * * *' # UTC 20:17 = 北京时间次日 04:17
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wxread-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check configuration
+        env:
+          WXREAD_API_KEY: ${{ secrets.WXREAD_API_KEY }}
+          BLOG_TRIGGER_TOKEN: ${{ secrets.BLOG_TRIGGER_TOKEN }}
+        run: |
+          if [[ "$GITHUB_REF_NAME" != "main" ]]; then
+            echo '::error::请在 main 分支运行此任务。'
+            exit 1
+          fi
+          if [[ -z "$WXREAD_API_KEY" ]]; then
+            echo '::error::请先在 Settings > Secrets and variables > Actions 中添加 WXREAD_API_KEY。'
+            exit 1
+          fi
+          if [[ -z "$BLOG_TRIGGER_TOKEN" ]]; then
+            echo '::error::缺少 BLOG_TRIGGER_TOKEN，无法通知 Quartz 重建；请检查现有博客配置。'
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Run offline checks
+        run: python -m unittest discover -s .github/scripts -p 'test_*.py' -q
+
+      - name: Sync WeRead page
+        env:
+          WXREAD_API_KEY: ${{ secrets.WXREAD_API_KEY }}
+          WXREAD_PUBLISH_NOTES: ${{ vars.WXREAD_PUBLISH_NOTES }}
+        run: python .github/scripts/fetch_wxread.py
+
+      - name: Commit and push updated page
+        run: |
+          if [[ -n "$(git status --porcelain -- 微信读书.md)" ]]; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add -- 微信读书.md
+            git commit -m "同步微信读书数据 $(date -u +'%Y-%m-%d')"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          else
+            echo 'No changes.'
+          fi
+
+      # GITHUB_TOKEN pushes do not start another push-triggered workflow.
+      # Dispatch explicitly, including unchanged runs to recover a prior failed notification.
+      - name: Trigger Quartz rebuild
+        uses: peter-evans/repository-dispatch@v3
+        with:
+          token: ${{ secrets.BLOG_TRIGGER_TOKEN }}
+          repository: evil0knight/quartz
+          event-type: notes-updated
