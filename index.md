@@ -56,7 +56,7 @@ title: 首页
     </div>
   </a>
   <a class="card" href="xxx.md">
-    <div class="card-icon">📖</div>
+    <div class="card-icon">🤔</div>
     <div class="card-body">
       <div class="card-title">else</div>
       <div class="card-desc">新功能正在逐步更新中</div>
