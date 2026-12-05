@@ -48,11 +48,18 @@ title: 首页
       <div class="card-desc">查看我的所有开源项目 →</div>
     </div>
   </a>
-  <a class="card" href="读书数据.md">
+  <a class="card" href="微信读书.md">
     <div class="card-icon">📖</div>
     <div class="card-body">
-      <div class="card-title">读书数据</div>
-      <div class="card-desc">微信读书 · 每日同步</div>
+      <div class="card-title">微信读书</div>
+      <div class="card-desc">欢迎书友交流</div>
+    </div>
+  </a>
+  <a class="card" href="xxx.md">
+    <div class="card-icon">📖</div>
+    <div class="card-body">
+      <div class="card-title">else</div>
+      <div class="card-desc">新功能正在逐步更新中</div>
     </div>
   </a>
 </div>
