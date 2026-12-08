@@ -2,6 +2,8 @@
 
 [← 返回 RTOS 知识地图](../MOC.md) | [← 技术知识地图](../../MOC.md) | [← 代码架构库](../../../库中车马多如簇/代码架构/MOC.md) | [← 操作系统知识地图](../../../书中自有黄金屋/操作系统/MOC.md) | [← 主页](../../../index.md)
 
+[←返回TinyOS运行机制](../TinyOS/TinyOS运行机制.md)
+
 > [freertos 官方网站 interface 查询](https://freertoskernel.asicfans.com/freertos-de-fa-hang)
 
 ## 使用 CubeMX 配置

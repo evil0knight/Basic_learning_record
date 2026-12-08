@@ -2,6 +2,8 @@
 
 [← 模块总览](../MOC.md) | [← 主页](../../index.md) | [← FOC 工程代码](../FOC/MOC.md#工程代码索引)
 
+[←返回TinyOS应用实践](../../术中自有万钟粟/RTOS/TinyOS/TinyOS应用实践.md)
+
 ---
 
 ## 代码索引
