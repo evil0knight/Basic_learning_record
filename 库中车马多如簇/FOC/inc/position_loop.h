@@ -3,8 +3,8 @@
  * @file position_loop.h
  * @par dependencies stdbool.h
  * @author YA
- * @brief 单圈最短路径位置控制，输出机械速度/rad/s。
- * Processing flow: init -> set_position_ref -> calc -> reset。
+ * @brief 单圈最短路径位置控制，经典模式输出机械速度/rad/s，阻抗模式输出 Iq/A。
+ * Processing flow: init -> set_position_ref -> calc -> reset(impe_* 同名并列)。
  * @version V2.0
  * @note 四空格缩进，UTF-8。与中断共享对象时，调用方保护写操作。
  *****************************************************************************/
@@ -57,6 +57,24 @@ typedef struct
     bool b_has_sample;
     bool b_target_valid; /* 显式命令标记；自动保持目标不置位。 */
 } st_position_loop_t;
+
+/* 阻抗模式(柔顺)配置：K*(θ*-θ) - D*ω 直通电流环。 */
+typedef struct
+{
+    float f_k_stiff; /* 弹簧刚度/A·rad^-1，决定硬度，K=0 退化为零力拖动。 */
+    float f_d_damp;  /* 阻尼/A·(rad/s)^-1，压振荡；K、D 不可同时为 0。 */
+    float f_iq_max;  /* Iq 对称限幅/A，必须为正。 */
+} st_position_loop_impe_cfg_t;
+
+typedef struct
+{
+    float f_k_stiff;
+    float f_d_damp;
+    float f_iq_max;
+    float f_position_ref_rad;
+    bool b_init;
+    bool b_target_valid;
+} st_position_loop_impe_t;
 //******************************* Structs end ********************************//
 
 //************************ Function Prototypes begin *************************//
@@ -74,5 +92,21 @@ position_loop_status_t position_loop_set_position_ref(
 /** @brief 使用已保存目标及 [0, 2π) 反馈计算速度，半圈取负向。 */
 position_loop_status_t position_loop_calc(st_position_loop_t *p_loop,
     float f_feedback_rad, float *p_speed_ref);
+
+/** @brief 阻抗模式：校验配置并提交初始化对象。 */
+position_loop_status_t position_loop_impe_init(
+    st_position_loop_impe_t *p_loop,
+    const st_position_loop_impe_cfg_t *p_cfg);
+/** @brief 阻抗模式：清除目标标记，保留配置。 */
+position_loop_status_t position_loop_impe_reset(
+    st_position_loop_impe_t *p_loop);
+/** @brief 阻抗模式：保存 [0, 2π) 的机械位置目标/rad。 */
+position_loop_status_t position_loop_impe_set_position_ref(
+    st_position_loop_impe_t *p_loop, float f_position_ref_rad);
+/** @brief 阻抗模式：K*(θ*-θ) - D*ω，半圈取负向，输出 Iq/A。 */
+position_loop_status_t position_loop_impe_calc(
+    st_position_loop_impe_t *p_loop,
+    float f_feedback_rad, float f_speed_feedback,
+    float *p_iq_ref);
 //************************* Function Prototypes end **************************//
 #endif

@@ -17,14 +17,14 @@
 | 芯片内部电路和寄存器设计       | [Cortex-M4内核原理笔记](./Cortex-M4内核原理/MOC.md)       |
 | 硬件知识,画图软件              | [PCB电路 笔记](./PCB电路/MOC.md)                          |
 | 编译、链接、下载全流程         | [编译链接下载 笔记](./编译链接下载/MOC.md)                |
-| linux                          | [Linux系统](./Linux系统/MOC.md)                           |
+| linux                          | [Linux系统](./Linux系统/MOC.md)(待更新学习)               |
 | RTOS内核                       | [RTOS内核](./RTOS/MOC.md)                                 |
 | RTT,Ozone,keil里的debug        | [debug方法 笔记](./debug方法/MOC.md)                      |
 | 项目骨架、代码规范、各个层写法 | [嵌入式工程架构 笔记](./嵌入式工程架构/MOC.md)            |
 | OTA 模块架构与可选插件         | [OTA 笔记](./OTA/MOC.md)                                  |
-| 低功耗设计与优化               | [低功耗 笔记](./低功耗/MOC.md)                            |
+| 低功耗                         | [低功耗 笔记](./低功耗/MOC.md)                            |
 | FOC                            | [FOC 笔记](./FOC/MOC.md)                                  |
 | BMS                            | [BMS 笔记](./BMS/MOC.md)(未学)                            |
 | UDS 诊断                       | [UDS 笔记](./UDS/MOC.md)(未学)                            |
 | DSP                            | DSP笔记(未学)                                            |
-| 物联网                         | [物联网笔记](./物联网/MOC.md)                               |
+| 物联网                         | [物联网笔记](./物联网/MOC.md)(期末顺手)                   |
