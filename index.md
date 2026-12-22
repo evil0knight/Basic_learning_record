@@ -174,4 +174,11 @@ rss: https://evil0knight.github.io/quartz/index.xml
       <div class="friend-desc">把喜欢的、想到的，都留在这里。</div>
     </div>
   </a>
+  <a class="friend-card" href="https://keil101er.github.io/my-blog/" target="_blank" rel="noreferrer">
+    <img class="friend-avatar" src="https://github.com/keil101er.png" alt="keil101er" />
+    <div class="friend-info">
+      <div class="friend-name">keil101er 的个人技术博客</div>
+      <div class="friend-desc">记录学习过程与项目沉淀</div>
+    </div>
+  </a>
 </div>
