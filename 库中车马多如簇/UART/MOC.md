@@ -1,8 +1,5 @@
 # UART(串口)
 
-[←返回TinyOS应用实践](../../术中自有万钟粟/RTOS/TinyOS/TinyOS应用实践.md)
-
-
 [← 返回 MOC](../MOC.md) | [← 主页](../../index.md)
 
 [← OTA](../../术中自有万钟粟/OTA/MOC.md)|[← RTOS 架构 MCU 层](../代码架构/firmware/04_platform/platform_mcu/MOC.md) | [← 裸机架构 MCU 层](../代码架构/frimware_bare/04_platform/platform_mcu/MOC.md)

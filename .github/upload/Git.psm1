@@ -36,17 +36,16 @@ function Invoke-UploadGitChecked {
 
 function Assert-PublicPrivacy {
     param([string]$Root)
-    # 同时检查已跟踪文件和忽略规则，防止私有仓库或原始私有目录进入公开提交。
+    # 旧目录已迁出，若重新出现则在自动暂存前停止上传。
     foreach ($path in @('private-notes', '术中自有万钟粟/求职', '术中自有万钟粟/日常')) {
         $tracked = Invoke-UploadGitChecked $Root @('ls-files', '--', $path)
         if ($tracked) { throw "公开仓库已跟踪私有路径 $path，请先处理，脚本不会上传该仓库。" }
-        $ignored = Invoke-UploadGit $Root @('check-ignore', '--no-index', '-q', '--', "$path/__upload_privacy_probe__")
-        if ($ignored.Code -ne 0) { throw "公开仓库缺少私有路径 $path 的忽略规则。" }
+        if (Test-Path -LiteralPath (Join-Path $Root $path)) { throw "发现已迁出的私有路径 $path，已停止上传。" }
     }
 }
 
 function Get-UploadRepositoryState {
-    param([string]$Root, [string]$ExpectedUrl, [bool]$Public)
+    param([string]$Root, [string]$ExpectedUrl)
 
     if (-not (Test-Path -LiteralPath (Join-Path $Root '.git'))) { throw "未找到 Git 仓库：$Root" }
     # 显式校验 fetch/push 地址，避免 origin 被改动后误传到其他仓库。
@@ -62,7 +61,7 @@ function Get-UploadRepositoryState {
         if (Test-Path -LiteralPath $markerPath) { throw "仓库存在未完成的 Git 操作：$marker" }
     }
     if (Invoke-UploadGitChecked $Root @('ls-files', '--unmerged')) { throw '仓库存在未解决的冲突。' }
-    if ($Public) { Assert-PublicPrivacy $Root }
+    Assert-PublicPrivacy $Root
     $status = Invoke-UploadGitChecked $Root @('status', '--porcelain=v1', '--untracked-files=all')
     $head = Invoke-UploadGitChecked $Root @('rev-parse', '--verify', 'HEAD')
     $remote = Invoke-UploadGit $Root @('rev-parse', '--verify', 'refs/remotes/origin/main')
@@ -72,7 +71,7 @@ function Get-UploadRepositoryState {
         $ahead = [int](Invoke-UploadGitChecked $Root @('rev-list', '--count', 'refs/remotes/origin/main..HEAD'))
     }
     [pscustomobject]@{
-        Root = $Root; Url = $ExpectedUrl; Public = $Public; Status = $status
+        Root = $Root; Url = $ExpectedUrl; Status = $status
         Pending = ([bool]$status -or $ahead -gt 0 -or $remote.Code -ne 0)
         Ahead = $ahead; RemoteKnown = ($remote.Code -eq 0); Head = $head
     }
@@ -83,29 +82,24 @@ function Prepare-UploadRepository {
     $root = $State.Root
     # fetch 同时完成 SSH 认证/连通性检查；失败时尚未暂存或提交笔记。
     $null = Invoke-UploadGitChecked $root @('fetch', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main') $SshCommand
-    # 私有库保留原有同步规则，此次策略只用于公开库的微信读书页面。
-    $behind = [int](Invoke-UploadGitChecked $root @('rev-list', '--count', 'HEAD..refs/remotes/origin/main'))
-    if (-not $State.Public -and $behind -gt 0) { throw '私有库远程 main 领先或已分叉，请手动同步后重试。' }
     # 仅公开库的微信读书页面采用远端版本；其他文件仍按普通 Git 合并。
     # 先检查仓库和隐私隔离，再处理工作区，避免在异常仓库中改文件。
-    $null = Get-UploadRepositoryState $root $State.Url $State.Public
-    if ($State.Public) {
-        $remotePage = Invoke-UploadGitChecked $root @('ls-tree', '--name-only', 'refs/remotes/origin/main', '--', '微信读书.md')
-        if ($remotePage) {
-            $pageDiff = Invoke-UploadGit $root @('diff', '--quiet', 'refs/remotes/origin/main', '--', '微信读书.md')
-            if ($pageDiff.Code -eq 1) {
-                $null = Invoke-UploadGitChecked $root @('restore', '--source=refs/remotes/origin/main', '--staged', '--worktree', '--', '微信读书.md')
-                Write-Host '[微信读书.md] 已采用远程 main 版本。'
-            }
-            elseif ($pageDiff.Code -ne 0) { throw "检查微信读书页面差异失败：$($pageDiff.Text)" }
+    $null = Get-UploadRepositoryState $root $State.Url
+    $remotePage = Invoke-UploadGitChecked $root @('ls-tree', '--name-only', 'refs/remotes/origin/main', '--', '微信读书.md')
+    if ($remotePage) {
+        $pageDiff = Invoke-UploadGit $root @('diff', '--quiet', 'refs/remotes/origin/main', '--', '微信读书.md')
+        if ($pageDiff.Code -eq 1) {
+            $null = Invoke-UploadGitChecked $root @('restore', '--source=refs/remotes/origin/main', '--staged', '--worktree', '--', '微信读书.md')
+            Write-Host '[微信读书.md] 已采用远程 main 版本。'
         }
+        elseif ($pageDiff.Code -ne 0) { throw "检查微信读书页面差异失败：$($pageDiff.Text)" }
     }
     # 联网期间用户可能又编辑文件，因此暂存前重新检查仓库状态和隐私隔离。
-    $current = Get-UploadRepositoryState $root $State.Url $State.Public
+    $current = Get-UploadRepositoryState $root $State.Url
     if ($current.Status) {
-        # 不把忽略目录列入 pathspec；由 .gitignore 排除，并在暂存后再次验证。
+        # 暂存后再次检查，防止并发写入的私有文件进入提交。
         $null = Invoke-UploadGitChecked $root @('add', '-A')
-        if ($State.Public) { Assert-PublicPrivacy $root }
+        Assert-PublicPrivacy $root
         $diff = Invoke-UploadGit $root @('diff', '--cached', '--quiet')
         if ($diff.Code -eq 1) {
             $null = Invoke-UploadGitChecked $root @('commit', '-m', $CommitMessage)
@@ -124,7 +118,7 @@ function Prepare-UploadRepository {
             }
             throw "自动同步失败，本地提交已保留；其他笔记的冲突不会自动覆盖。$($merged.Text)"
         }
-        $null = Get-UploadRepositoryState $root $State.Url $State.Public
+        $null = Get-UploadRepositoryState $root $State.Url
         Write-Host '[Git] 已自动合并远程 main 更新。'
     }
     $ahead = [int](Invoke-UploadGitChecked $root @('rev-list', '--count', 'refs/remotes/origin/main..HEAD'))

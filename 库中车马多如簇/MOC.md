@@ -40,6 +40,7 @@
 |      MD5      |          散列摘要，OTA 固件完整性校验          | [MD5](./MD5/MOC.md)                                   |
 |      FOC      |     FOC 算法代码与 FOCV2.5.4 工程代码索引     | [FOC](./FOC/MOC.md)                                   |
 |      PID      |         通用 PID、功能位组合与饱和反馈         | [PID](./PID/MOC.md)                                   |
+|  卡尔曼滤波  |                噪声参数标定                  | [卡尔曼滤波](./卡尔曼滤波/MOC.md)                     |
 |      OTA      |          APP后台下载与BootLoader安装          | [OTA](./OTA/MOC.md)                                   |
 |    看门狗    |         IWDG/WWDG统一Wrapper与Backend         | [看门狗](./看门狗/MOC.md)                             |
 |      SPI      |           硬件SPI、软件SPI与统一Port           | [SPI](./SPI/MOC.md)                                   |

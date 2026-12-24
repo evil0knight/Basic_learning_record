@@ -2,8 +2,6 @@
 
 [← 返回 RTOS 知识地图](../MOC.md) | [← 技术知识地图](../../MOC.md) | [← 代码架构库](../../../库中车马多如簇/代码架构/MOC.md) | [← 操作系统知识地图](../../../书中自有黄金屋/操作系统/MOC.md) | [← 主页](../../../index.md)
 
-[←返回TinyOS运行机制](../TinyOS/TinyOS运行机制.md)
-
 > [freertos 官方网站 interface 查询](https://freertoskernel.asicfans.com/freertos-de-fa-hang)
 
 ## 使用 CubeMX 配置
@@ -27,8 +25,6 @@
 
 ## FreeRTOS 内核
 
-![FreeRTOS 内核实现与应用开发实战指南](image/MOC/1785892238751.png)
-
 1. [文件组成](Freertos文件组成.md)
 2. [编程风格、命名规则解析](FreeRTOS编程风格.md)
 3. [任务（线程）的定义](任务(线程)的定义.md)
@@ -38,4 +34,7 @@
 7. [临界段保护（关中断）](临界段保护.md)
 8. [空闲任务与阻塞延时](空闲任务与阻塞延时.md)
 9. [SVC](SVC.md)
-10. [互斥量原理与优先级继承](互斥量原理.md)
+
+### IPC(各类任务通知)
+
+1. [互斥量原理与优先级继承](互斥量原理.md)
