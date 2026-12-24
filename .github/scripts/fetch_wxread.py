@@ -273,7 +273,7 @@ def all_reviews(client, public, notebooks):
     return result
 
 
-def collect(client, now, limit, publish_notes=False, publish_reviews=True):
+def collect(client, now, limit, publish_notes=False, publish_reviews=False):
     today = now.date()
     shelf = client.call('/shelf/sync')
     if not isinstance(shelf.get('books'), list):
@@ -436,7 +436,7 @@ def category_panel(overall):
 
 def reviews_panel(model):
     if not model.get('publishReviews', False):
-        return section('我的评论', '公开阅读书籍中的个人想法与书评', empty('评论展示已关闭。'))
+        return ''
     reviews = model.get('reviews', [])
     if not reviews:
         return section('我的评论', '公开阅读书籍中的个人想法与书评', empty('当前书架的公开阅读书籍中暂无可获取的个人评论。'))
@@ -538,7 +538,7 @@ def main():
     client = Client(key)
     model = collect(client, datetime.now(TZ), args.book_limit,
                     os.environ.get('WXREAD_PUBLISH_NOTES', '').lower() == 'true',
-                    os.environ.get('WXREAD_PUBLISH_REVIEWS', 'true').lower() != 'false')
+                    os.environ.get('WXREAD_PUBLISH_REVIEWS', '').lower() == 'true')
     content = render(model)
     if key in content:
         raise SyncError('生成内容意外包含 API Key，已拒绝写入')

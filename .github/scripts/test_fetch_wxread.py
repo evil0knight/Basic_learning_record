@@ -306,7 +306,7 @@ class ReviewAndTimeTests(unittest.TestCase):
                     return {'books': [{'bookId': 'a', 'reviewCount': 2}, {'bookId': 'b', 'reviewCount': 1}, {'bookId': 'private', 'reviewCount': 5}], 'hasMore': 0}
                 return super().call(api, **params)
         c = Pages()
-        model = wr.collect(c, NOW, 1)
+        model = wr.collect(c, NOW, 1, publish_reviews=True)
         self.assertEqual(len(model['books']), 1)
         self.assertEqual(len(model['reviews']), 3)
         self.assertEqual({r['bookId'] for r in model['reviews']}, {'a', 'b'})
@@ -340,16 +340,16 @@ class ReviewAndTimeTests(unittest.TestCase):
                     raise wr.SyncError('offline error')
                 return super().call(api, **params)
         before = wr.PAGE.read_bytes()
-        with patch.dict(os.environ, {'WXREAD_API_KEY': 'offline-test-key'}, clear=True), patch.object(wr, 'Client', return_value=Broken()), patch.object(wr.sys, 'argv', ['fetch_wxread.py']):
+        with patch.dict(os.environ, {'WXREAD_API_KEY': 'offline-test-key', 'WXREAD_PUBLISH_REVIEWS': 'true'}, clear=True), patch.object(wr, 'Client', return_value=Broken()), patch.object(wr.sys, 'argv', ['fetch_wxread.py']):
             with self.assertRaises(wr.SyncError):
                 wr.main()
         self.assertEqual(wr.PAGE.read_bytes(), before)
 
-    def test_explicitly_disabled_reviews_make_no_review_calls(self):
+    def test_reviews_disabled_by_default(self):
         c = FakeClient()
-        model = wr.collect(c, NOW, 24, publish_reviews=False)
+        model = wr.collect(c, NOW, 24)
         self.assertFalse(any(api == '/review/list/mine' for api, _ in c.calls))
-        self.assertIn('评论展示已关闭', wr.reviews_panel(model))
+        self.assertEqual('', wr.reviews_panel(model))
 
     def test_promotional_header_is_removed(self):
         page = wr.PAGE.read_text(encoding='utf-8')
